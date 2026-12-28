@@ -2,12 +2,34 @@
 // Needs the repository secret FIREBASE_SERVICE_ACCOUNT (the JSON key from Firebase).
 const admin = require('firebase-admin');
 
-let sa;
-try { sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || ''); } catch (e) { sa = null; }
-if (!sa || !sa.project_id) {
-  console.error('Missing or invalid FIREBASE_SERVICE_ACCOUNT secret. See README step 9 (Secret).');
+// Read the secret, forgiving common copy-paste problems (extra spaces, curly quotes from TextEdit,
+// quotes around the whole thing, or a base64 copy). Never prints the secret itself.
+function readServiceAccount(raw) {
+  let t = String(raw || '').replace(/^\uFEFF/, '').trim();
+  const checks = { length: t.length, startsWithBrace: t.startsWith('{'), curlyQuotes: /[\u201C\u201D\u2018\u2019]/.test(t),
+    hasPrivateKey: t.includes('private_key'), looksLikeWebConfig: /apiKey|authDomain/.test(t) };
+  if (!t) return { error: 'The secret is empty.', checks };
+  if (/^['"].*['"]$/s.test(t) && !t.startsWith('{')) t = t.slice(1, -1).trim();
+  if (!t.startsWith('{')) {
+    try { const d = Buffer.from(t, 'base64').toString('utf8').trim(); if (d.startsWith('{')) t = d; } catch (e) { /* not base64 */ }
+  }
+  t = t.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  let j;
+  try { j = JSON.parse(t); } catch (e) { if (checks.looksLikeWebConfig && !checks.hasPrivateKey) return { error: 'This is the web app config (apiKey…), not the service account key file.', checks }; return { error: 'The secret is not valid JSON (' + String(e.message).replace(/".*"/s, '…').slice(0, 80) + ').', checks }; }
+  if (!j.project_id || !j.private_key || !j.client_email) {
+    return { error: checks.looksLikeWebConfig ? 'This is the web app config (apiKey…), not the service account key file.' : 'JSON is missing project_id / private_key / client_email.', checks };
+  }
+  return { sa: j, checks };
+}
+const parsed = readServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT);
+const sa = parsed.sa;
+if (!sa) {
+  console.error('FIREBASE_SERVICE_ACCOUNT secret problem: ' + parsed.error);
+  console.error('Checks: ' + JSON.stringify(parsed.checks));
+  console.error('Fix: paste the WHOLE .json key file from Firebase › Project settings › Service accounts › Generate new private key.');
   process.exit(1);
 }
+console.log(`Secret OK · project ${sa.project_id}`);
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
