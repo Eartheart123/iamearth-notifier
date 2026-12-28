@@ -1,0 +1,9 @@
+{
+  "name": "iamearth-notifier",
+  "private": true,
+  "description": "Sends iamearth push notifications from GitHub Actions",
+  "main": "notify.js",
+  "dependencies": {
+    "firebase-admin": "^12.1.0"
+  }
+}
